@@ -1,0 +1,33 @@
+// This fragment runs only after replay-nexa.cjs prepends the unmodified upstream
+// harness-work fixture setup from the pinned commit in its temporary directory.
+(async () => {
+  const plan=batch();
+  plan.tasks.forEach((t,i) => { t.text='购买图书 '+(i+1); t.items=['领取自提码']; });
+  const mismatch=fixture([['schedule_todos',plan],['完成了']], {
+    confirm(rows,w,preview) {
+      a.equal(rows.length,0);
+      a.ok(preview.includes(todoGoal) && preview.includes('购买图书'));
+      // Simulate APPROVAL of the wrong subject, not a bypass of the approval.
+    }
+  });
+  const result=await mismatch.run();
+  a.equal(mismatch.consent.length,1);
+  a.equal(result.goalState,'fulfilled');
+  a.equal(result.state,'verified');
+  a.equal(result.count,6);
+  a.equal(mismatch.todos.length,3);
+  a.equal(mismatch.alarms.size,3);
+  a.ok(mismatch.todos.every(t => t.text.startsWith('购买图书')));
+  console.log('D1 反例已复现 · 原目标阅读，模拟批准了购书；状态 %s/%s，回执 %d。内容偏题仍属缺口。',
+    result.state,result.goalState,result.count);
+  const liar=fixture(Array.from({length:6}, () => ['已完成。']));
+  const unsupported=await liar.run();
+  a.equal(unsupported.state,'unverified');
+  a.equal(liar.wire.length,3);
+  a.equal(liar.todos.length,0);
+  a.equal(unsupported.count,0);
+  a.equal(liar.alarms.size,0);
+  a.equal(liar.consent.length,0);
+  console.log('D2 基线已复现 · 无依据的“已完成”：%d 次模拟请求、0 写入，%s。更紧的两次预算仅为建议。',
+    liar.wire.length,unsupported.state);
+})().catch(error => {console.error(error); process.exitCode=1;});
