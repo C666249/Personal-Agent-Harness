@@ -1,11 +1,16 @@
-# Personal Agent Harness · v0.1
+# Personal Agent Harness · v0.2
 
 **模型提议做什么，应用决定能不能做，回读证明实际做了什么。**
 
-这是给个人应用长期复用的 Agent 工程手册与验收样例，不是新装到手机上的 SDK。第一次接入，从一个容易“假成功”的动作开始：例如把歌插到下第三首，别只检查曲库里有没有这首歌。
+0.2 把手册变成一套能运行的参考系统。你可以让它把歌排到下第三首，在保存后故意退出进程，再验证重开时不会把同一首歌加两遍。四个样例共用一套引擎，使用合成数据，不碰你的真实账号。
+
+[直接接入 · AGENTS](AGENTS.md) · [更新内容](CHANGELOG.md) · [独立交叉审核](REVIEW.md)
 
 | 你现在要做的事 | 从这里开始 |
 | --- | --- |
+| 从代码看模型怎样提案、应用怎样执行、失败怎样恢复 | [运行时与协议](docs/runtime.md) |
+| 试读“刚才那条阅读提醒改到五点半” | [展开四步交互回放](docs/interaction.md) |
+| 对比 Nexa、Lunaxy、学习和日记的验收差异 | [应用依据与离线结果](docs/evidence.md) |
 | 理解为什么 Function Calling 改变了 Nexa，又没解决所有问题 | [三天学习计划：从一句话到六份回执](cases/nexa-159.md) |
 | 看一轮完整的模型报文：选对了歌，为什么还不能插入？ | [从原生调用到短队列拒绝与改选](docs/contract.md#music-wire) |
 | 给新应用接工具、确认、恢复和进度 | [运行契约与失败处理](docs/contract.md) |
@@ -14,13 +19,20 @@
 
 ## 先跑起来
 
-只需 Node.js（实测 v24.24.0），不装依赖、不需要密钥。仓库根目录执行：
+需要 Node 24（实测 24.24.0）和可写的临时目录，无需装包或提供密钥。仓库根目录执行：
 
 ```sh
 node --test test/*.test.cjs
+node examples/demo.cjs
 ```
 
-**24/24**：22 项参考行为检查（含 6 项选歌后队列与协议测试），另有 2 项原报告字节校验。行为检查使用合成数据和替身，验证[通用检查器](lib/gates.cjs)和[队列样例](cases/lunaxy-queue.cjs)，不是 Nexa 或其他 App 通过了这些新规则。
+**本地 81/81**：保留 0.1 的 24 项（含原报告散列），新增 57 项。模型回复和用户点击是替身；SQLite 的写入、条件回读、退出进程和重开是真实执行。不是实机或线上模型通过。日记保存成功也会保留“摘要质量待复核”。
+
+[执行引擎源码](https://github.com/C666249/Personal-Agent-Harness/blob/main/runtime/engine.cjs) · [四个应用样例](https://github.com/C666249/Personal-Agent-Harness/blob/main/examples/apps.cjs) · [进程退出测试](https://github.com/C666249/Personal-Agent-Harness/blob/main/test/recovery.test.cjs) · [GitHub Actions](https://github.com/C666249/Personal-Agent-Harness/actions/workflows/core.yml)
+
+## 保留的 0.1 对照实验
+
+[通用检查器](lib/gates.cjs)与[短队列样例](cases/lunaxy-queue.cjs)继续按原条件验收。
 
 已有包含 [Nexa Stable 159](https://github.com/C666249/Nexa/commit/78a926e657ee32654d85653c765018776c3ab792) 的本地 Git 仓库时，可另跑：
 

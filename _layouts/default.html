@@ -39,6 +39,12 @@
     :not(pre)>code{font-size:.91em;background:var(--tint);padding:.12em .26em;border-radius:.25em}
     pre{overflow:auto;padding:1rem 1.2rem;font-size:.91rem;line-height:1.7;color:var(--light);background:var(--code);border-radius:.65rem}
     blockquote{border-left:3px solid var(--teal);margin:1.5rem 0;padding-left:1.15rem;color:var(--soft)}
+    details{margin:.8rem 0;padding:0 1rem;border:1px solid var(--line);border-radius:.7rem}
+    details[open]{background:var(--tint)}
+    summary{padding:.9rem 0;cursor:pointer;line-height:1.6;font-weight:650;color:var(--teal)}
+    summary:focus-visible{outline:2px solid currentColor}
+    details p{margin:0 0 1rem}
+    pre{max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
     footer{border-top:1px solid var(--line);padding:1.2rem 0 2.5rem;color:var(--soft)}
     .home h1+p{font-size:1.22rem;line-height:1.65;color:var(--teal)}
     .home table{display:table;table-layout:fixed}
@@ -46,6 +52,8 @@
     .home td a{font-weight:650}
     @media(max-width:42rem){
       body{font-size:1rem}header{gap:.35rem;padding:.85rem 0}nav{width:100%;justify-content:space-between;gap:.25rem}
+      nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));font-size:.88rem}
+      nav a{min-height:44px}
       .home table,.home tbody,.home tr,.home td{display:block}
       .home thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
       .home tr{padding:.9rem 0;border-top:1px solid var(--line)}
@@ -60,9 +68,14 @@
       <svg width="40" height="24" viewBox="0 0 40 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
         <circle cx="5" cy="17" r="3"/><path d="M8 17c8 0 4-10 12-10h3"/><circle cx="30" cy="7.5" r="6.5"/><path d="m27 7 2 2 4-4"/>
       </svg>
-      PAH · 工程手册
+      PAH · 0.2
     </a>
     <nav aria-label="手册章节">
+      <a href="{{ '/AGENTS.html' | relative_url }}">开发入口</a>
+      <a href="{{ '/docs/runtime.html' | relative_url }}">运行时</a>
+      <a href="{{ '/docs/interaction.html' | relative_url }}">交互协议</a>
+      <a href="{{ '/docs/evidence.html' | relative_url }}">迁移实证</a>
+      <a href="{{ '/REVIEW.html' | relative_url }}">交叉审核</a>
       <a href="{{ '/cases/nexa-159.html' | relative_url }}">Nexa 案例</a>
       <a href="{{ '/docs/contract.html' | relative_url }}">运行契约</a>
       <a href="{{ '/docs/adoption.html' | relative_url }}">应用接入</a>
@@ -74,6 +87,7 @@
   </main>
   <footer>
     <a href="https://github.com/C666249/Personal-Agent-Harness">GitHub · 查看源码</a>
+    <a href="{{ '/CHANGELOG.html' | relative_url }}">版本记录</a>
     <a href="#top">回到顶部 ↑</a>
   </footer>
 </body>

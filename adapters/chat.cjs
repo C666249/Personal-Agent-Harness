@@ -148,7 +148,8 @@ function adapter({provider,model,route,send,limit=100000}) {
   const profile=profiles[provider];
   const key=JSON.stringify([provider,model,route]);
   async function exchange({messages,tools,signal,charge}) {
-    const request={model,messages,tools,tool_choice:'auto',stream:profile.stream,max_tokens:2048};
+    const request={model,messages,stream:profile.stream,max_tokens:2048};
+    if (tools.length)Object.assign(request,{tools,tool_choice:'auto'});
     if (provider==='deepseek') request.thinking={type:'disabled'};
     const size=Buffer.byteLength(JSON.stringify(request));
     if (size>limit) fail('request_size');

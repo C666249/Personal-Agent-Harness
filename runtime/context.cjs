@@ -65,7 +65,7 @@ function context({task,ready,history=[],queries=[],semantic,summary,now=Date.now
 class Memory {
   #grants=new Map();
   constructor(store,{scope,actor,permissions=[],clock=Date.now,automatic=false}) {
-    assert(valid(actor)&&valid(scope),'scope');this.store=store;this.actor=actor;this.permissions=new Set(permissions);
+    assert(valid(actor)&&valid(scope),'scope');this.store=store;this.actor=actor;this.scope=scope;this.permissions=new Set(permissions);
     this.now=clock;this.automatic=automatic;this.key=key('memory',scope,actor);
   }
   #check(p){assert(this.permissions.has(p),'memory_permission');}
