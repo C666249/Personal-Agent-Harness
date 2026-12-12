@@ -46,6 +46,83 @@
 5. 每次写入先原子预留操作号并保存待核验状态；无法保存则不派发。按真实返回 ID 绑定后续效果。执行完从业务数据或原生端回读，不是把请求体原样返回。证据相符才记完成。失败只阻断依赖项；独立项仍须在授权和预算内。
 6. 根据剩余目标决定继续、询问、待核验或停止。终态摘要从已核验效果生成；模型可补充解释，不能改写数量或把失败说成成功。
 
+<a id="music-wire"></a>
+### MUSIC-02 · 选对歌了，为什么还不能插入？
+
+**协议通了，不等于目标可执行。** 选歌面板解决“哪首歌”，不改变“待播第几首”。以下是可离线复放的**合成报文**，展示一次选择后的独立调用。模型名、歌曲 ID、队列和回执字段为教学用，不是用户数据、抓包或服务商承诺。示例只处理顺序模式、一个新曲目和一个调用。
+
+**① 本轮首个请求。** 用户明确要求插入且不换当前曲。宿主已将一次性选择绑定到本任务的候选 X、播放项 B 和队列版本，原始目标为待播第 3 首。本轮只向模型提供一个工具，不能靠改写参数更换歌曲或位置。
+
+```json
+{
+  "model": "demo",
+  "stream": false,
+  "messages": [{"role":"user","content":"把选中的歌放到待播第3首，当前这首别动。"}],
+  "tool_choice": "auto",
+  "tools": [{
+    "type": "function",
+    "function": {
+      "name": "add_to_queue",
+      "description": "按指定待播序号插入选中的一首新歌，下一首为1。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "song_refs": {"type":"array","items":{"type":"string","enum":["X"]},"minItems":1,"maxItems":1},
+          "upcoming_number": {"type":"integer","minimum":1}
+        },
+        "required": ["song_refs","upcoming_number"],
+        "additionalProperties": false
+      }
+    }
+  }]
+}
+```
+
+**② 完整的模型响应。** 这是提案，不是写入证据。`arguments` 是 JSON 字符串，收齐后才能解析；不能从正文或单个流片段派发。
+
+```json
+{
+  "choices": [{
+    "finish_reason": "tool_calls",
+    "message": {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [{"id":"q1","type":"function","function":{"name":"add_to_queue","arguments":"{\"song_refs\":[\"X\"],\"upcoming_number\":3}"}}]
+    }
+  }]
+}
+```
+
+**③ 宿主回填，再请求。** 宿主应先检查任务、选择、授权、版本、播放模式、当前项与插入位。假设刚读到 A B C，正在播放 B。后面只有 C；新歌的最大待播序号 = 现有待播数 + 1，所以最多排到第 2 首。宿主不发起写入，保留原助手消息，把原因按原调用 ID 配对。下面是**完整的下一次请求**；这里只允许解释，已撤下写工具。
+
+```json
+{
+  "model": "demo",
+  "stream": false,
+  "messages": [
+    {"role":"user","content":"把选中的歌放到待播第3首，当前这首别动。"},
+    {"role":"assistant","content":null,"tool_calls":[{"id":"q1","type":"function","function":{"name":"add_to_queue","arguments":"{\"song_refs\":[\"X\"],\"upcoming_number\":3}"}}]},
+    {"role":"tool","tool_call_id":"q1","content":"{\"ok\":false,\"state\":\"not_dispatched\",\"code\":\"queue_too_short\",\"requested\":3,\"pending\":1,\"max\":2}"}
+  ]
+}
+```
+
+不需要解释时，**直接由宿主显示选择面板，省去第 ③ 步的网络请求**：「当前曲后有 1 首待播，最多可排到第 2 首。未改动队列。改放第 2 首，还是取消？」任务状态是 `awaiting_input`，插入动作是 `not_dispatched`，不能因查询或选曲成功而报“部分歌曲已加入”。不自动改为下一首、末尾，不切歌、不填充陌生歌曲。用户明确改位置后才更新目标版本，重读队列再执行；若用户坚持第 3 首，可提示“等当前曲后至少有 2 首待播时再试”。别用同一条失败指令循环。
+
+**四层信号，分开判断：**
+
+| 观察到的信号 | 它证明什么 | 怎么处理 |
+| --- | --- | --- |
+| HTTP 成功且完整接收 JSON 或 SSE | 只说明传输完成 | [Nexa 159 适配器](https://github.com/C666249/Nexa/blob/78a926e657ee32654d85653c765018776c3ab792/ui/agent-harness.js#L103-L207)中，DeepSeek 首选 SSE 并要求合法结束原因和 `[DONE]`；Agnes 首选 JSON，兼容 SSE 须先有合法语义终态才可接受正常 EOF。不是所有服务商通用的宽松规则。 |
+| `tool_calls` 配套调用，或 `stop` 配套正文 | 本轮模型生成结束 | 截断、过滤、ID 冲突、终态不符先挡住。完整调用内参数错则按原 ID 报错；多调用时每条各回一次，不可缺项、串号、补造 ID 或把未配对的批次发回模型。仅正文永不派发。 |
+| 选择、预检拒绝、写入失败或写后失联 | 不同的业务状态 | 选择不是授权；越界是写前拒绝。写后失联是 `unknown`，保留操作号，先对账，禁止靠重发换结果。 |
+| 独立回读与目标相符 | 才能核验本次范围 | 验证插入位置、完整顺序、播放项和模式。模型的最终正文不能改变回执。 |
+
+**对照真实实现。** [Nexa 159 的循环](https://github.com/C666249/Nexa/blob/78a926e657ee32654d85653c765018776c3ab792/ui/agent-harness.js#L218-L282)和 [Lunaxy 156](https://github.com/C666249/LunaxyMusic/blob/8560c17f4087c3146d3cb8880a1a8f6615f229f2/app/src/main/java/com/xingyu/music/agent/AgentRuntime.java#L103-L115)都已有按 ID 回填。Lunaxy 在[进入选择时暂停](https://github.com/C666249/LunaxyMusic/blob/8560c17f4087c3146d3cb8880a1a8f6615f229f2/app/src/main/java/com/xingyu/music/agent/AgentRuntime.java#L556-L568)，[计算位置前会排除待移动歌曲](https://github.com/C666249/LunaxyMusic/blob/8560c17f4087c3146d3cb8880a1a8f6615f229f2/app/src/main/java/com/xingyu/music/agent/AgentUndoJournal.java#L89-L113)。因此移动已有歌曲不能照搬新歌算式：应在排除后重新确定当前项和可用位置，并区分重复实例。
+
+- **固定源码实测**：[156 纯 Java 函数](https://github.com/C666249/LunaxyMusic/blob/8560c17f4087c3146d3cb8880a1a8f6615f229f2/app/src/main/java/com/xingyu/music/agent/AgentQueuePlacement.java#L9-L16)，JDK 25.0.5.1+2 单独编译。`upcoming(3,1,3)` 抛出“指定的待播位置超出队列”；长度换为 4 或 5 都返回零基插入位 4。只复现数学边界，不能从提示倒推出某次现场的队列长度或唯一根因。
+- **本库门禁**：`node --test test/lunaxy-queue.test.cjs` 直接解析上面三段 JSON，跑[合成宿主](../cases/lunaxy-queue.cjs)与[行为测试](../test/lunaxy-queue.test.cjs)。仅验证规范化单调用、选择与队列约束、拒绝和回读。没有发送网络请求、调用 Android 播放器或验证实际 UI；不代表任何后续版本已经实现。接入应用仍需一次性面板校验、过期与撤销处理、持久化预留、并发保护、真实播放状态和独立回读。
+
 ## 4. 异常与恢复矩阵
 
 | 条件 | 下一步 | 不允许 |

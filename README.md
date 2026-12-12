@@ -7,6 +7,7 @@
 | 你现在要做的事 | 从这里开始 |
 | --- | --- |
 | 理解为什么 Function Calling 改变了 Nexa，又没解决所有问题 | [三天学习计划：从一句话到六份回执](cases/nexa-159.md) |
+| 看一轮完整的模型报文：选对了歌，为什么还不能插入？ | [从原生调用到短队列拒绝与改选](docs/contract.md#music-wire) |
 | 给新应用接工具、确认、恢复和进度 | [运行契约与失败处理](docs/contract.md) |
 | 把这套做法带到音乐、笔记、学习应用 | [接入卡与迁移示例](docs/adoption.md) |
 | 对照最初两份独立研究，核查取舍 | [Codex 原文](research/originals/AGENT_RESEARCH.md) · [Dot 原文](research/originals/DOT_AGENT_RESEARCH.md) · [来源与演进](research/README.md) |
@@ -19,7 +20,7 @@
 node --test test/*.test.cjs
 ```
 
-**18/18**：16 项参考行为检查，另有 2 项原报告字节校验。行为检查使用合成数据和替身，验证[本库参考实现](lib/gates.cjs)，不是 Nexa 或其他 App 通过了这些新规则。
+**24/24**：22 项参考行为检查（含 6 项选歌后队列与协议测试），另有 2 项原报告字节校验。行为检查使用合成数据和替身，验证[通用检查器](lib/gates.cjs)和[队列样例](cases/lunaxy-queue.cjs)，不是 Nexa 或其他 App 通过了这些新规则。
 
 已有包含 [Nexa Stable 159](https://github.com/C666249/Nexa/commit/78a926e657ee32654d85653c765018776c3ab792) 的本地 Git 仓库时，可另跑：
 
