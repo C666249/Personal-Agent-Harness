@@ -1,6 +1,6 @@
 'use strict';
 // A small Chat Completions codec. No credentials, routing, retries or business calls here.
-const {randomBytes} = require('node:crypto');
+const {nonce}=require('../runtime/platform.cjs');
 const fail = code => { throw Object.assign(Error(code), {code}); };
 const profiles = Object.freeze({
   deepseek: {stream:true, requireDone:true, echo:true},
@@ -151,7 +151,7 @@ function adapter({provider,model,route,send,limit=100000}) {
     const request={model,messages,stream:profile.stream,max_tokens:2048};
     if (tools.length)Object.assign(request,{tools,tool_choice:'auto'});
     if (provider==='deepseek') request.thinking={type:'disabled'};
-    const size=Buffer.byteLength(JSON.stringify(request));
+    const size=new TextEncoder().encode(JSON.stringify(request)).length;
     if (size>limit) fail('request_size');
     signal?.throwIfAborted();
     charge?.(size);
@@ -171,7 +171,7 @@ async function probe(model,{signal=AbortSignal.timeout(30000)}={}) {
   if (calls?.length!==1 || calls[0].function.name!=='check_receipt') fail('probe_call');
   const args=parse(calls[0].function.arguments);
   if (!record(args)||Object.keys(args).length) fail('probe_args');
-  const receipt=randomBytes(16).toString('hex');
+  const receipt=nonce();
   const frames=pair(first.message,[{id:calls[0].id,value:{receipt}}]);
   const last=await model.exchange({messages:[...messages,...frames],tools,signal});
   if (last.message.tool_calls || last.message.content?.trim()!==receipt) fail('probe_echo');

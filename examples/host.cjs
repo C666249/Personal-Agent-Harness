@@ -1,16 +1,14 @@
 'use strict';
 // Local business boundary for synthetic examples, not a remote DB adapter.
-const {key,assert,fingerprint}=require('../runtime/store.cjs');
+const {assert,fingerprint}=require('../runtime/store.cjs');
+const {records}=require('../runtime/records.cjs');
 const {Registry,string,object}=require('../runtime/registry.cjs');
 const {adapter}=require('../adapters/chat.cjs');
-const {isDeepStrictEqual:equal}=require('node:util');
 const entitySchema=object({entity:string});
 function host(store,actor,app,fault={}) {
   const registry=new Registry();
-  const dbKey=id=>key('business',app,actor,id);
-  const auditKey=op=>key('operation',app,actor,op);
-  const get=id=>store.read(dbKey(id));
-  const edit=(id,value,rev=get(id).rev)=>store.put(dbKey(id),value,rev);
+  const rows=records({store,scope:app,actor});
+  const {get,edit}=rows;
   const seed=(id,value)=>{if(!get(id).rev)edit(id,value,0);};
   function descriptor(name,description,parameters,access) {
     return {name,description,parameters,access,cancellable:false,
@@ -41,53 +39,15 @@ function host(store,actor,app,fault={}) {
     });
   }
   function write(name,description,schema,resolve,options={}) {
-    const log=e=>store.read(auditKey(e.op)).value;
-    const verified=e=>{
-      const a=log(e),live=get(e.entity);
-      return !!a && a.op===e.op && a.task===e.task && a.effect===e.effect &&
-        !a.undone && a.entity===e.entity && live.rev===a.afterRev &&
-        equal(a.after,e.prepared.expected)&&equal(live.value,e.prepared.expected);
-    };
-    registry.add({...descriptor(name,description,schema,'write'),...options,
-      idempotency:'operation',
-      prepare(ctx) {
-        const p=resolve(ctx);
-        if(p.error||p.panel)return p;
-        const before=get(p.entity);
-        if (p.create && before.value) return {error:'exists'};
-        // Opaque target and precondition are compared again inside the actual transaction.
-        return {...p,rev:before.rev};
-      },
+    const actions=rows.write(resolve);
+    registry.add({...descriptor(name,description,schema,'write'),...options,...actions,
       async execute(e,signal) {
         if (fault.before) await fault.before(e,signal);
-        signal.throwIfAborted();
-        store.atomic(()=>{
-          assert(!log(e),'already_attempted');
-          const live=get(e.entity);
-          assert(live.rev===e.prepared.rev,'stale');
-          const after=structuredClone(e.prepared.expected);
-          // Optional test faults act at the host boundary, outside the verifier.
-          fault.mutate?.(after,e);
-          const afterRev=edit(e.entity,after,live.rev);
-          store.put(auditKey(e.op),{op:e.op,task:e.task,effect:e.effect,entity:e.entity,
-            before:live.value,after,afterRev},0);
-        });
+        // Mutate only the writer's copy. The independent verifier sees the original request.
+        fault.mutate?.(e.prepared.expected,e);
+        const result=actions.execute(e,signal);
         if (fault.after) await fault.after(e,signal);
-        return {entity:e.entity};
-      },
-      verify:verified, reconcile:verified,
-      undo(e) {
-        return store.atomic(()=>{
-          assert(verified(e),'undo_conflict');
-          const record=store.read(auditKey(e.op)),a=record.value;
-          const rev=edit(e.entity,a.before,a.afterRev);
-          store.put(auditKey(e.op),{...a,undone:e.undoOp,undoRev:rev},record.rev);
-          return true;
-        });
-      },
-      verifyUndo(e) {
-        const a=log(e),live=get(e.entity);
-        return a?.undone===e.undoOp && a.undoRev===live.rev && equal(live.value,a.before);
+        return result;
       }
     });
   }

@@ -1,6 +1,7 @@
 'use strict';
-const {randomUUID}=require('node:crypto');
-const {assert,key,valid,fingerprint}=require('./store.cjs');
+const {randomUUID}=require('./platform.cjs');
+const {assert,key,valid,fingerprint}=require('./common.cjs');
+const {VERSION,decodeTask}=require('./checkpoint.cjs');
 const {validate}=require('./registry.cjs');
 const ui=require('./interaction.cjs');
 const {context}=require('./context.cjs');
@@ -8,6 +9,12 @@ const {plan,ready,refine,proposal,acceptPlan}=require('./planner.cjs');
 const {pair,parse}=require('../adapters/chat.cjs');
 const defaults={requests:12,tools:24,tokens:24000,bytes:300000,ms:15000,context:12000};
 const clone=structuredClone;
+// A Promise is neither evidence nor a successful synchronous callback. Observe
+// a rejection to avoid unhandled rejection when a sync host is misconfigured.
+function syncProof(value) {
+  if (value?.then) Promise.resolve(value).catch(()=>{});
+  return value===true;
+}
 
 // Bound even a handler that ignores cancellation. A write over the boundary stays unknown.
 async function bounded(run,signal,ms) {
@@ -31,17 +38,17 @@ async function bounded(run,signal,ms) {
 }
 class Engine {
   constructor({store,registry,model,scope,actor,authorize,assess,expand=()=>[],clock=Date.now,
-               limits={},onEvent=()=>{},references=()=>({})}) {
+               limits={},panelTtlMs=60000,onEvent=()=>{},references=()=>({})}) {
     assert(valid(scope)&&valid(actor)&&typeof authorize==='function'&&typeof assess==='function','host');
+    assert(Number.isSafeInteger(panelTtlMs)&&panelTtlMs>0,'panel_ttl');
+    this.panelTtlMs=panelTtlMs;
     this.limits={...defaults,...limits};
     for (const n of Object.values(this.limits))assert(Number.isSafeInteger(n)&&n>0,'budget');
     Object.assign(this,{store,registry,model,scope,actor,authorize,assess,expand,clock,onEvent,references});
   }
   #key(id){return key('task',this.scope,this.actor,id);}
   #load(id) {
-    const row=this.store.read(this.#key(id)),s=row.value;
-    assert(s?.actor===this.actor && s.id===id && s.revision===row.rev,'task_scope');
-    return s;
+    return decodeTask(this.store.read(this.#key(id)),{actor:this.actor,id});
   }
   #save(s,type,fields={}) {
     const event={at:this.clock(),task:s.id,seq:s.events.length+1,type,status:s.status,...fields};
@@ -59,7 +66,7 @@ class Engine {
   #base({session,goal,constraints={},permissions=[],readOnly=false}) {
     assert(valid(session)&&typeof goal==='string'&&goal.trim()&&goal.length<=4000 &&
       Array.isArray(permissions)&&permissions.every(valid)&&typeof readOnly==='boolean','task');
-    return {id:randomUUID(),actor:this.actor,session,goal,permissions:clone(permissions),readOnly,
+    return {formatVersion:VERSION,id:randomUUID(),actor:this.actor,session,goal,permissions:clone(permissions),readOnly,
       constraints:clone(constraints),effects:[],status:'ready',goalState:'incomplete',
       cost:{requests:0,tools:0,bytes:0,knownTokens:0,missingUsage:0},revision:0,events:[],
       done:[],failed:[],panel:null,inflight:null,selections:[],attempts:[],model:this.model.key};
@@ -126,6 +133,16 @@ class Engine {
       throw e;
     }
   }
+  listTasks({after=null,limit=25}={}) {
+    assert((after===null||valid(after))&&Number.isSafeInteger(limit)&&limit>=1&&limit<=100,'page');
+    const ids=this.store.taskIds({actor:this.actor,scope:this.scope,after,limit:limit+1});
+    const items=ids.slice(0,limit).map(id=>{
+      const s=this.#load(id);
+      return {id,session:s.session,status:s.status,revision:s.revision,formatVersion:s.formatVersion,
+        at:s.events.at(-1).at,hasPendingWrite:!!s.inflight};
+    });
+    return {items,next:ids.length>limit?items.at(-1).id:null};
+  }
   view(id,{history=false}={}) {return ui.project(this.#load(id),history,this.clock());}
   // Keep the original verification time. Viewing history must not extend a reference.
   referencesFor(id) {
@@ -155,7 +172,7 @@ class Engine {
       const t=this.registry.get(e.tool);
       return e.tool===entry.tool && entry.actor===s.actor && entry.task===s.id &&
         entry.entity===entry.prepared.entity && this.#allowed(s,e,t,entry.args) &&
-        t.verify(clone(entry))===true;
+        syncProof(t.verify(clone(entry)));
     } catch {return false;}
   }
   #review(s) {
@@ -175,7 +192,7 @@ class Engine {
   #panel(s,e,spec,proposal) {
     s.status=proposal?'awaiting_approval':'awaiting_input';
     const p=ui.create({...spec,actor:s.actor,task:s.id,effect:e.id,revision:s.revision+1,
-      expires:this.clock()+60000});
+      expires:this.clock()+this.panelTtlMs});
     s.panel=ui.present(p,this.clock());
     s.proposal=proposal||null;
     this.#save(s,'waiting',{effect:e.id,tool:e.tool,kind:p.kind});
@@ -349,11 +366,13 @@ class Engine {
     if (s.inflight) {
       const entry=s.inflight,t=this.registry.get(entry.tool);
       if (entry.undo) {
-        if (!t.verifyUndo?.(clone(entry))) return this.#finish(s,'unknown','undo_unconfirmed');
-        s.done.find(x=>x.effect===entry.effect).undone=true;
-        s.inflight=null;return this.#finish(s,'undone','undo_reconciled');
+        try {
+          this.#checkUndoRecovery(s);
+          assert(syncProof(t.verifyUndo(clone(entry))),'undo_unconfirmed');
+        } catch {return this.#finish(s,'unknown','undo_unconfirmed');}
+        return this.#finishUndo(s,'undo_reconciled');
       }
-      if (!this.#valid(s,entry)||t.reconcile(clone(entry))!==true)
+      if (!this.#valid(s,entry)||!syncProof(t.reconcile(clone(entry))))
         return this.#finish(s,'unknown','no_unique_proof');
       this.#record(s,t,entry);s.inflight=null;
       refine(s,this.expand(clone(s),clone(entry)));
@@ -363,21 +382,89 @@ class Engine {
     if (s.panel || s.status==='cancelled') return this.view(id);
     return ready(s).length?this.#finish(s,'partial','explicit_resume_needed'):this.#complete(s);
   }
-  // Only an explicit trusted host action. Never reuse the original write permission.
-  undo(id,effect) {
-    const s=this.#load(id),entry=s.done.find(x=>x.effect===effect);
+  // Only trusted host actions. An earlier write grant is not undo permission.
+  #undoTarget(s,effect,scheduled=new Set()) {
+    const entry=s.done.find(x=>x.effect===effect);
     assert(!s.panel&&!s.inflight&&entry&&!entry.undone&&s.status!=='running','busy_or_missing');
     const t=this.registry.get(entry.tool);
-    assert(t.undo && this.authorize(clone(entry),'undo')===true,'undo_denied');
-    assert(!s.effects.some(e=>e.after.includes(effect)&&s.done.some(d=>!d.undone&&d.effect===e.id)),'dependent');
-    if (!this.#valid(s,entry)) return this.#finish(s,'conflict','undo_stale');
+    assert(t.undo&&this.authorize(clone(entry),'undo')===true,'undo_denied');
+    assert(!s.effects.some(e=>e.after.includes(effect)&&!scheduled.has(e.id)&&
+      s.done.some(d=>!d.undone&&d.effect===e.id)),'dependent');
+    return {t,entry};
+  }
+  #reserveUndo(s,effect) {
+    const {t,entry}=this.#undoTarget(s,effect);
+    if (!this.#valid(s,entry)) return null;
     s.inflight={...entry,undo:true,undoOp:fingerprint([entry.op,'undo'])};
+    s.status='undoing';s.goalState='incomplete';
     this.#save(s,'undo_reserved',{effect,tool:entry.tool});
+    return t;
+  }
+  #checkUndoRecovery(s) {
+    const e=s.inflight,original=s.done.find(x=>x.effect===e?.effect);
+    assert(e?.undo&&original&&!original.undone&&original.op===e.op&&original.tool===e.tool&&
+      original.entity===e.entity&&e.task===s.id&&e.actor===s.actor&&
+      fingerprint([e.op,'undo'])===e.undoOp&&this.authorize(clone(original),'undo')===true,'undo_scope');
+  }
+  #finishUndo(s,reason) {
+    s.done.find(x=>x.effect===s.inflight.effect).undone=true;
+    s.inflight=null;return this.#finish(s,'undone',reason);
+  }
+  undo(id,effect) {
+    const s=this.#load(id),t=this.#reserveUndo(s,effect);
+    if (!t) return this.#finish(s,'conflict','undo_stale');
     try {
-      assert(t.undo(clone(s.inflight))===true && t.verifyUndo(clone(s.inflight))===true,'undo_unconfirmed');
+      this.#checkUndoRecovery(s);
+      assert(syncProof(t.undo(clone(s.inflight)))&&syncProof(t.verifyUndo(clone(s.inflight))),'undo_unconfirmed');
     } catch {return this.#finish(s,'unknown','undo_unconfirmed');}
-    entry.undone=true;s.inflight=null;
-    return this.#finish(s,'undone','undo_readback');
+    return this.#finishUndo(s,'undo_readback');
+  }
+  async #confirmUndo(s,signal,dispatch) {
+    const entry=s.inflight,t=this.registry.get(entry.tool);
+    try {
+      this.#checkUndoRecovery(s);
+      if (dispatch) {
+        const result=await bounded(sig=>t.undo(clone(entry),sig),signal,this.limits.ms);
+        assert(result===true,'undo_unconfirmed');
+      }
+      this.#checkUndoRecovery(s);
+      const proof=await bounded(sig=>t.verifyUndo(clone(entry),sig),signal,this.limits.ms);
+      assert(proof===true,'undo_unconfirmed');
+    } catch {return this.#finish(s,'unknown','undo_unconfirmed');}
+    return this.#finishUndo(s,dispatch?'undo_readback':'undo_reconciled');
+  }
+  async reconcileUndo(id,{signal=new AbortController().signal}={}) {
+    const s=this.#load(id);
+    assert(s.inflight?.undo,'no_pending_undo');
+    return this.#confirmUndo(s,signal,false);
+  }
+  // An explicit effect set, not an instruction to roll back unrelated writes.
+  // Each inverse has its own durable reservation. A failed chain is NOT atomic.
+  async undoMany(id,effects,{signal=new AbortController().signal}={}) {
+    const base=this.#load(id);
+    assert(Array.isArray(effects)&&effects.length>0&&new Set(effects).size===effects.length,'undo_batch');
+    const requested=new Set(effects);
+    const ordered=base.done.filter(x=>requested.has(x.effect)).map(x=>x.effect).reverse();
+    assert(ordered.length===effects.length,'busy_or_missing');
+    for (const effect of ordered) this.#undoTarget(base,effect,requested);
+    const undone=[];
+    let view=this.view(id),reason=null;
+    for (const effect of ordered) {
+      if (signal.aborted) {reason='cancelled';break;}
+      const s=this.#load(id);
+      if (s.revision!==view.revision) {view=this.view(id);reason='concurrent_change';break;}
+      let t;
+      try {t=this.#reserveUndo(s,effect);}
+      catch (err) {
+        if (!['undo_denied','dependent','busy_or_missing'].includes(err.code)) throw err;
+        reason=err.code;break;
+      }
+      if (!t) {view=this.#finish(s,'conflict','undo_stale');reason='conflict';break;}
+      view=await this.#confirmUndo(s,signal,true);
+      if (view.status!=='undone') {reason=view.status;break;}
+      undone.push(effect);
+    }
+    return {view,undone,pending:ordered.slice(undone.length),reason};
   }
 }
 module.exports={Engine,bounded};

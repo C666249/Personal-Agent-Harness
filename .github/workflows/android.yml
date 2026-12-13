@@ -1,0 +1,83 @@
+name: PAH Android WebView acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: [qa/pah-v03-android, main]
+    paths:
+      - 'runtime/**'
+      - 'adapters/**'
+      - 'examples/android/**'
+      - 'scripts/bundle-webview.cjs'
+      - '.github/workflows/android.yml'
+permissions:
+  contents: read
+jobs:
+  webview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Build isolated fixture and install Android 16 AVD image
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdkmanager 'emulator' 'platforms;android-36' 'build-tools;36.0.0' 'system-images;android-36;default;x86_64'
+          bash examples/android/build.sh "$RUNNER_TEMP/fixture"
+      - name: Run WebView, native SQLite, real tap and cold starts
+        run: |
+          set -euo pipefail
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/pah-avd"
+          mkdir -p "$ANDROID_AVD_HOME/pahqa.avd"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-36\n' "$ANDROID_AVD_HOME/pahqa.avd" > "$ANDROID_AVD_HOME/pahqa.ini"
+          cat > "$ANDROID_AVD_HOME/pahqa.avd/config.ini" <<'AVD'
+          AvdId=pahqa
+          avd.ini.displayname=PAH acceptance
+          abi.type=x86_64
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=2
+          hw.ramSize=2048
+          hw.lcd.width=720
+          hw.lcd.height=1600
+          hw.lcd.density=320
+          hw.keyboard=yes
+          image.sysdir.1=system-images/android-36/default/x86_64/
+          tag.id=default
+          disk.dataPartition.size=4G
+          AVD
+          "$ANDROID_HOME/emulator/emulator" -avd pahqa -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -gpu swangle -port 5554 > emulator.log 2>&1 &
+          emu=$!
+          trap 'kill "$emu" 2>/dev/null || true' EXIT
+          timeout 120 adb -s emulator-5554 wait-for-device
+          for i in $(seq 1 150); do
+            kill -0 "$emu" || { tail -100 emulator.log; exit 1; }
+            boot="$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+            if [[ "$boot" == 1 ]] && timeout 5 adb -s emulator-5554 shell pm path android 2>/dev/null | grep -q '^package:'; then
+              ready=1; break
+            fi
+            sleep 2
+          done
+          [[ "${ready:-0}" == 1 ]] || { adb devices -l; tail -120 emulator.log; exit 1; }
+          adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
+          adb -s emulator-5554 shell wm dismiss-keyguard || true
+          timeout 300 bash examples/android/accept.sh emulator-5554 "$RUNNER_TEMP/fixture/fixture.apk"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: WebView-API36
+          path: |
+            emulator.log
+            results/
+          retention-days: 7

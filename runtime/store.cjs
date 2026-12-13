@@ -1,14 +1,6 @@
 'use strict';
 const {DatabaseSync} = require('node:sqlite');
-const {createHash} = require('node:crypto');
-const assert = (condition,code) => { if (!condition) throw Object.assign(Error(code),{code}); };
-const key = (...parts)=>JSON.stringify(parts);
-function fingerprint(value) {
-  const normalized=JSON.stringify(value,(_,v)=>v && typeof v==='object' && !Array.isArray(v)
-    ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])) : v);
-  return createHash('sha256').update(normalized).digest('hex');
-}
-const valid = v=>typeof v==='string' && v.trim().length>0 && v.trim()===v && v.length<=128;
+const {assert,key,valid,fingerprint}=require('./common.cjs');
 class Store {
   constructor(path=':memory:') {
     this.db=new DatabaseSync(path);
@@ -26,6 +18,14 @@ class Store {
     const r=expected===0?this.ins.run(k,payload):this.up.run(payload,k,expected);
     assert(r.changes===1,'revision_conflict');
     return expected+1;
+  }
+  taskIds({scope,actor,after,limit}) {
+    // The trailing comma is part of the prefix, not user input. JSON escapes
+    // punctuation inside actor/scope. The adjacent ASCII range ends at '-'.
+    const prefix=key('task',scope,actor).slice(0,-1);
+    return this.db.prepare('SELECT k FROM kv WHERE k>=? AND k<? AND k>? ORDER BY k LIMIT ?')
+      .all(prefix+',',prefix+'-',after?key('task',scope,actor,after):'',limit)
+      .map(row=>JSON.parse(row.k)[3]);
   }
   // All callbacks are synchronous. Never hold a DB lock over I/O or user interaction.
   atomic(fn) {

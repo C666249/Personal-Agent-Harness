@@ -1,5 +1,5 @@
 'use strict';
-const {valid,assert}=require('./store.cjs');
+const {valid,assert}=require('./common.cjs');
 const {object,string,validate}=require('./registry.cjs');
 const {parse}=require('../adapters/chat.cjs');
 function plan(effects) {

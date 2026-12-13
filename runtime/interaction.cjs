@@ -1,6 +1,6 @@
 'use strict';
-const {randomUUID}=require('node:crypto');
-const {assert,valid}=require('./store.cjs');
+const {randomUUID}=require('./platform.cjs');
+const {assert,valid}=require('./common.cjs');
 const inputKinds=['single','multi','time','text','confirm','continue','undo'];
 const displayKinds=['file','plan','progress','result'];
 function create({actor,task,revision,effect,kind,title,choices=[],expires}) {

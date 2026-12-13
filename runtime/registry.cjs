@@ -1,5 +1,5 @@
 'use strict';
-const {valid,assert}=require('./store.cjs');
+const {valid,assert}=require('./common.cjs');
 const object=(properties={},required=Object.keys(properties))=>({type:'object',properties,required,additionalProperties:false});
 const string={type:'string',minLength:1,maxLength:512};
 function validate(v,s,depth=0) {
@@ -17,8 +17,17 @@ function validate(v,s,depth=0) {
     case 'array':
       assert(Array.isArray(v) && v.length>=(s.minItems??0) && v.length<=(s.maxItems??100),'array');
       v.forEach(x=>validate(x,s.items,depth+1)); break;
-    case 'integer':
-      assert(Number.isSafeInteger(v) && v>=(s.minimum??Number.MIN_SAFE_INTEGER) && v<=(s.maximum??Number.MAX_SAFE_INTEGER),'integer'); break;
+    case 'number':
+    case 'integer': {
+      assert(s.type==='integer'?Number.isSafeInteger(v):Number.isFinite(v),s.type);
+      for (const k of ['minimum','maximum','exclusiveMinimum','exclusiveMaximum']) {
+        if (Object.hasOwn(s,k)) assert(Number.isFinite(s[k]),'schema_bound');
+      }
+      assert((s.minimum===undefined||v>=s.minimum) && (s.maximum===undefined||v<=s.maximum) &&
+        (s.exclusiveMinimum===undefined||v>s.exclusiveMinimum) &&
+        (s.exclusiveMaximum===undefined||v<s.exclusiveMaximum),s.type);
+      break;
+    }
     case 'string':
       assert(typeof v==='string' && v.length>=(s.minLength??0) && v.length<=(s.maxLength??2048),'string'); break;
     case 'boolean': assert(typeof v==='boolean','boolean'); break;
