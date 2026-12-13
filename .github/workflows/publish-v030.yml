@@ -1,0 +1,58 @@
+name: Publish reviewed PAH v0.3.0
+on:
+  push:
+    branches: [release/pah-v0.3.0]
+permissions:
+  contents: read
+concurrency:
+  group: personal-agent-harness-release-030
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'C666249/Personal-Agent-Harness' && github.ref == 'refs/heads/release/pah-v0.3.0'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Validate exact reviewed source and build installable tarball
+        run: |
+          set -euo pipefail
+          target="$(git rev-parse HEAD^)"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$target"
+          test "$(git diff --name-only "$target" HEAD)" = '.github/workflows/publish-v030.yml'
+          git worktree add --detach "$RUNNER_TEMP/pah-source" "$target"
+          cd "$RUNNER_TEMP/pah-source"
+          test "$(node -p 'require("./package.json").version')" = '0.3.0'
+          test "$(node -p 'require("./package.json").private')" = 'true'
+          node --test
+          mkdir -p "$RUNNER_TEMP/pah-release"
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/pah-release"
+          cd "$RUNNER_TEMP/pah-release"
+          test -f c666249-personal-agent-harness-0.3.0.tgz
+          sha256sum c666249-personal-agent-harness-0.3.0.tgz > SHA256SUMS
+          printf '%s\n' "$target" > source.txt
+      - name: Publish the GitHub version without publishing to npm
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: C666249/Personal-Agent-Harness
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/pah-release"
+          target="$(cat source.txt)"
+          test "$(git ls-remote "https://github.com/$GH_REPO.git" refs/heads/main | cut -f1)" = "$target"
+          if gh release view v0.3.0 --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to overwrite.'
+            exit 1
+          fi
+          test -z "$(git ls-remote "https://github.com/$GH_REPO.git" refs/tags/v0.3.0)"
+          gh release create v0.3.0 --target "$target" --title 'Personal Agent Harness V0.3.0' \
+            --notes 'Installable Node reference package, scoped task records and undo, portable core with Android WebView/SQLite acceptance, and an opt-in local real-model probe. The repo remains unpublished to npm. See the repository change log and validation notes for limits.' \
+            c666249-personal-agent-harness-0.3.0.tgz SHA256SUMS source.txt
+          test "$(git ls-remote "https://github.com/$GH_REPO.git" refs/tags/v0.3.0 | cut -f1)" = "$target"
