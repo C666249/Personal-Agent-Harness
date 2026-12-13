@@ -1,10 +1,10 @@
-# AI 开发入口 · Personal Agent Harness 0.2
+# AI 开发入口 · Personal Agent Harness 0.3
 
 先读目标应用，再选要移植的机制。PAH 管理目标、协议、授权和证据；[FMV](https://github.com/C666249/FMV) 管理视觉表达。两者都不能替代业务接口。不要把 Node 参考代码直接注入 WebView，也不要因为这里有成功案例就宣称目标 App 已实现。
 
 ## 启动顺序
 
-1. 读 [首页](README.md)、[三本账与历史契约](docs/contract.md)、[0.2 运行时](docs/runtime.md)、[交互协议](docs/interaction.md)和[本版证据](REVIEW.md)。[两份独立研究](research/README.md)留作追溯；有冲突时，以目标版本源码、复现实验和用户当前授权为准。
+1. 读 [首页](README.md)、[0.3 公开接口与迁移](docs/portable.md)、[三本账与历史契约](docs/contract.md)、[0.2 运行时](docs/runtime.md)、[交互协议](docs/interaction.md)和[本版证据](REVIEW.md)。[两份独立研究](research/README.md)留作追溯；有冲突时，以目标版本源码、复现实验和用户当前授权为准。
 2. 在目标项目记录分支、HEAD、包名、数据结构、已有发布及验收口径。找到实际的用户入口，沿发送请求、工具注册、最终执行业务、落盘、回读、卡片渲染和恢复逐步跟踪。检查网页与内置资源是否双份。只读阶段不要动生产数据。
 3. 先填[接入卡](docs/adoption.md#card)。从一个可观测的目标起步：例如“排下第三首，不能中断当前播放”。建立至少一个正确例、一个错对象/假成功例、一个结果未知例。复现失败再改。
 4. 本仓库需要 **Node 24**，无 npm 依赖，无需模型密钥。在根目录运行：
@@ -16,6 +16,12 @@ node --test test/context.test.cjs test/recovery.test.cjs
 ```
 
 历史 Nexa 159 回放另需含固定提交的 Git 克隆，见[回放步骤](cases/nexa-159.md#replay)。不在普通 CI 中暗中下载或调用任何其他 App。
+
+## 0.3 接入检查
+
+- 从 [index.d.ts](https://github.com/C666249/Personal-Agent-Harness/blob/main/index.d.ts) 确认公共接口。工具层是同步预检与核验、可异步执行，不要把异步回读直接塞给同步 API。异步逆操作用 undoMany + reconcileUndo。旧检查点只在下一次正常保存升级。
+- 事务内不同 JSON 对象可先试 records.write / exactGoal。**先**核验提案和授权，执行后**再**用独立要求对照回读。不可从写入结果倒推用户目标。非事务远端、播放器、闹钟和自由文本质量需另写验收器。
+- Node 24 + TypeScript 5.9.3：用 `npm run test:package` 做已安装包的类型、正反向执行验收。Android 用 [独立测试宿主](docs/portable.md)；真实 CPU 模型另跑[固定版本实验](evaluations/live-model-qwen3.md)。三条链路的结果不要混作一次真机验收。
 
 ## 接口怎么落地
 

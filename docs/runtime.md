@@ -1,5 +1,7 @@
 # 运行时 · 从提案到证据
 
+> 0.3 已增加安装包、可配置模型、版本迁移与异步多步撤销。见[最新接入说明](portable.md)。以下保留 0.2 核心契约。
+
 **0.2 是能运行的参考实现，不是通用自动驾驶。** 模型提出下一步，宿主定义什么可以做、做完应看见什么。要迁移到新 App，首先换掉[四个样例中的业务判断](https://github.com/C666249/Personal-Agent-Harness/blob/main/examples/apps.cjs)，不要先换模型。
 
 [开发入口](../AGENTS.md) · [交互与事件](interaction.md) · [版本依据](evidence.md) · [复核清单](../REVIEW.md)

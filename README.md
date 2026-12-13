@@ -1,8 +1,12 @@
-# Personal Agent Harness · v0.2
+# Personal Agent Harness · v0.3
 
 **模型提议做什么，应用决定能不能做，回读证明实际做了什么。**
 
-0.2 把手册变成一套能运行的参考系统。你可以让它把歌排到下第三首，在保存后故意退出进程，再验证重开时不会把同一首歌加两遍。四个样例共用一套引擎，使用合成数据，不碰你的真实账号。
+0.3 把引擎打成可本地安装的 Node 包，并在 Android 16 模拟器里跑了同一套 JS 引擎。最重要的验收是故意丢掉一条已经写入的回执，强停应用后，检查它会不会又写一遍。
+
+[0.3 安装与迁移](docs/portable.md) · [Android 验收](https://github.com/C666249/Personal-Agent-Harness/actions/workflows/android.yml) · [真实模型实验](evaluations/live-model-qwen3.md)
+
+**同一个目标，换一种说法，结果就不同。** 本地 Qwen3 能把测试音量从 0.20 设到 0.35，但“提高 15 个百分点”给出了错误提案。应用拒绝写入，报告部分完成。不能把“避免写错”算作“已经做对”。
 
 [直接接入 · AGENTS](AGENTS.md) · [更新内容](CHANGELOG.md) · [独立交叉审核](REVIEW.md)
 
@@ -26,7 +30,9 @@ node --test test/*.test.cjs
 node examples/demo.cjs
 ```
 
-**本地 81/81**：保留 0.1 的 24 项（含原报告散列），新增 57 项。模型回复和用户点击是替身；SQLite 的写入、条件回读、退出进程和重开是真实执行。不是实机或线上模型通过。日记保存成功也会保留“摘要质量待复核”。
+**Node 离线 97/97**：保留 0.2 的 81 项（含原报告散列），新增 16 项。另有安装包与类型、Android WebView、真实本地模型三组独立验收。模拟器使用替身模型；Qwen3 在 Linux CPU 运行；没有把两者合并称作“手机端大模型通过”。未测真实手机和 DeepSeek / Agnes 在线服务。
+
+本地包：在源码目录 `npm pack --ignore-scripts`，在消费项目 `npm install --offline --ignore-scripts /路径/c666249-personal-agent-harness-0.3.0.tgz`。不从 npm 注册表发布。仓库根目录没有总许可证，不要把归档文件的 MIT 许可套用到整个项目。
 
 [执行引擎源码](https://github.com/C666249/Personal-Agent-Harness/blob/main/runtime/engine.cjs) · [四个应用样例](https://github.com/C666249/Personal-Agent-Harness/blob/main/examples/apps.cjs) · [进程退出测试](https://github.com/C666249/Personal-Agent-Harness/blob/main/test/recovery.test.cjs) · [GitHub Actions](https://github.com/C666249/Personal-Agent-Harness/actions/workflows/core.yml)
 
@@ -47,7 +53,7 @@ node cases/replay-nexa.cjs ../Nexa
 ## 哪些东西能直接带走？
 
 - **跨应用不变**：[目标、授权和证据三本账](docs/contract.md)，以及「只读不写、结果未知先对账、成功不靠模型自述」的验收标准。
-- **换应用要重做**：对象身份、操作权限、预期效果、读回和撤销。Nexa 核对提醒，Lunaxy 核对播放顺序，Study Hub 核对题目版本和答案来源；[后两项是迁移样例](docs/adoption.md)，没有接入正式应用。
+- **换应用要重做**：对象身份、操作权限、预期效果。事务内单记录可复用 [records](docs/portable.md)；播放器、通知和远端写入必须用对应系统的真实回读和撤销。Nexa 核对提醒，Lunaxy 核对播放顺序，Study Hub 核对题目版本和答案来源；[后两项是迁移样例](docs/adoption.md)，没有接入正式应用。
 - **换模型要重测**：分片、终态、回填、传输回退和请求预算。模型可以换，不能因此放宽读写权限或降低证据要求。
 
 ## 下一次复用

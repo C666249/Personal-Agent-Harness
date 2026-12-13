@@ -1,4 +1,26 @@
-# 0.2 交叉审核 · 先看证据，再看结论
+# 0.3 交叉审核 · 证据能证明到哪一步
+
+基线 [9e26054](https://github.com/C666249/Personal-Agent-Harness/commit/9e260547784876db67f0565903e10c21b6d88f28) → [0.3 功能提交 7a19f01](https://github.com/C666249/Personal-Agent-Harness/commit/7a19f01d5937c3a919a73f7d9bf5e51ce8d0cc49)。[接入和复跑说明](docs/portable.md) · [核对文件差异](https://github.com/C666249/Personal-Agent-Harness/compare/9e260547784876db67f0565903e10c21b6d88f28...7a19f01d5937c3a919a73f7d9bf5e51ce8d0cc49)
+
+| 证据 | 验证了什么 | 不能证明什么 |
+| --- | --- | --- |
+| [Node CI](https://github.com/C666249/Personal-Agent-Harness/actions/runs/49070190016/job/150941724517) | Node 24，97 项离线通过，含 16 项新增行为测试；四个合成应用。包在新目录离线安装、TypeScript 5.9.3 严格编译、执行写入与撤销通过。 | 并非 97 个真实在线场景，包未发布到 npm。 |
+| [Android 验收](https://github.com/C666249/Personal-Agent-Harness/actions/runs/49070190065/job/150941724755) | Android 16 x86_64，WebView 133.0.6943.137，进程 1909 / 2346 / 2615 / 2722。真实点击、SQLite 事务、强停、对账、只补一步、两步逆序撤销、冷启动复核均通过。 | 模型为替身；不是实体机、生产端口、通用网页沙箱或性能测评。 |
+| [Qwen3-1.7B 实验](evaluations/live-model-qwen3.md) | Linux CPU 的真实推理与原生函数调用。明确 0.35：两次调用、一次写入，读回 0.35 rev2。相对增加：4 次请求，错误提议 0.20 被拒，0 写入，0.20 rev1，partial。 | 后者没有完成目标。不是 Android 端推理、DeepSeek / Agnes 联调，也不是准确率评测。 |
+
+### 对应实现与反例
+
+- `runtime/engine.cjs`、`interaction.cjs`、`checkpoint.cjs`、`store.cjs`：检查点惰性迁移、分页、TTL、撤销与恢复。0.2 的同步对账在判断逆操作证明时把 Promise 当作真值；现有同步调用只接受严格 true，异步接口等待实际完成。重点查 [test/continuity.test.cjs](https://github.com/C666249/Personal-Agent-Harness/blob/main/test/continuity.test.cjs) 的 4 组 false / reject 反例：预留、逆操作已发生、核验未通过、重新创建引擎、显式对账，不重发逆操作。
+- `runtime/records.cjs`、`examples/host.cjs`：抽出同库单记录事务工具和独立目标判定。账本与目标谁提供、谁复核？检查故意写入 0.88 而目标是 0.55 的 goal_gap 反例。目标回读只能发现错写，不能替代写入前鉴权和预检。
+- `runtime/registry.cjs`、`adapters/chat.cjs`：数值范围和独立模型配置；检查 NaN、越界、非法 profile、文本模型被请求调用工具、恢复时配置变化。原有内置 profile 的任务键不变。
+- `runtime/common.cjs`、`platform.cjs`、`context.cjs`、`planner.cjs`、`scripts/bundle-webview.cjs`：隔离 Node 依赖，使用明确模块清单。核对 [Android 宿主](https://github.com/C666249/Personal-Agent-Harness/tree/main/examples/android) 的 AndroidManifest.xml、Fixture.java、exercise.js、build.sh、accept.sh 和 `.github/workflows/android.yml`，尤其审查本地页面可信边界、事务前置条件与新旧进程之间实际持久化的值。
+- `index.cjs`、`index.d.ts`、`package.json`、`scripts/package-smoke.cjs`、`.github/workflows/core.yml`：公开接口与安装验证。另有 `examples/live-model-probe.cjs`、`evaluations/live-model-qwen3.md` 供单独启用。首页、AGENTS、CHANGELOG、REVIEW、docs/runtime.md、docs/portable.md、_layouts/default.html 更新入口与范围，未改两份原文、归档许可或历史测试。
+
+复核命令：`npm test`、`npm run demo`、安装 TypeScript 5.9.3 后 `npm run test:package`。设备与真实模型另按上表链接运行，不默认下载模型。不把多个环境的结果累加。下一步优先验证受权的线上供应商、实体设备进程回收，以及相对数值意图如何交由受控工具计算。普通 verify / reconcile 仍需同步，分布式事务、自动语义真值和所有厂商协议均不在本版承诺内。
+
+---
+
+## 原 0.2 交叉审核 · 历史记录
 
 **建议先查两件事：谁定义“做对了”，以及进程退出后什么证据足以阻止重复写入。** 0.2 的验收单位是本仓库的 Node 参考系统，不是各个 App。基线 [e5610b3](https://github.com/C666249/Personal-Agent-Harness/commit/e5610b3c01b6e13a57c8f41508e3a2ac4f685a64)；目标应用的固定 SHA、选择依据见[版本对照](docs/evidence.md)。
 

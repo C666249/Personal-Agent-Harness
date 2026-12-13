@@ -1,5 +1,15 @@
 # 版本演进
 
+## 0.3 · 可安装、能迁移、能区分真实与替身
+
+基线 [9e26054](https://github.com/C666249/Personal-Agent-Harness/commit/9e260547784876db67f0565903e10c21b6d88f28)。[使用说明](docs/portable.md) · [交叉审核](REVIEW.md)
+
+- 增加 Node 24 私有包、CommonJS 导出、类型和全新目录离线安装验收。没有发布 npm 或签发新的许可证。
+- Schema 增加有限 number 及开闭区间；integer 保持安全整数。新增宿主隔离的模型策略目录；原两种服务商键兼容，不支持的工具会被拒绝。
+- 检查点 formatVersion 1 与 CAS 修订号分离；旧未标版任务惰性升级。支持作用域内分页、配置面板 TTL，单次记忆外发的授权上限不变。
+- 提取通用事务记录工具和精确目标回读。异步多步撤销逆序执行、每步预留，修复旧对账把 Promise 当作证明的漏洞。旧同步 API 保留。
+- 同一 JS 引擎在 Android 16 WebView 中接 Java SQLite 验证四次启动；Linux CPU 本地模型一例成功、一例拒绝错误提案。Node 新增 16 项，原 81 项保留。仍未覆盖真实手机和在线提供商。
+
 ## 0.2 · 从验收函数到可运行的循环
 
 **基线**：[0.1 最后一个提交 e5610b3](https://github.com/C666249/Personal-Agent-Harness/commit/e5610b3c01b6e13a57c8f41508e3a2ac4f685a64)。这次新增的是一套离线可运行的参考系统，并未把新版写入任何手机 App。
