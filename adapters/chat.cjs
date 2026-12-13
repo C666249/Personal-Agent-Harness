@@ -3,11 +3,27 @@
 const {nonce}=require('../runtime/platform.cjs');
 const fail = code => { throw Object.assign(Error(code), {code}); };
 const profiles = Object.freeze({
-  deepseek: {stream:true, requireDone:true, echo:true},
-  agnes: {stream:false, requireDone:false, echo:false}
+  deepseek: {stream:true, requireDone:true, echo:true, tools:true, thinking:'disabled'},
+  agnes: {stream:false, requireDone:false, echo:false, tools:true}
 });
 for (const p of Object.values(profiles)) Object.freeze(p);
 const record = x => x !== null && typeof x === 'object' && !Array.isArray(x);
+const trusted=new WeakSet([profiles]);
+// Per-host immutable catalogues. Unknown wire formats need a separate codec;
+// a profile adapts Chat Completions flags, not arbitrary provider protocols.
+function createProfiles(extra) {
+  if(!record(extra))fail('profile');
+  const catalog={...profiles};
+  for (const [name,p] of Object.entries(extra)) {
+    if (!/^[a-z][a-z0-9_-]{0,63}$/.test(name)||name in catalog||!record(p)||
+        Object.keys(p).some(k=>!['stream','requireDone','echo','tools','thinking'].includes(k))||
+        ['stream','requireDone','echo','tools'].some(k=>typeof p[k]!=='boolean')||
+        (p.thinking!==undefined&&p.thinking!=='disabled'))fail('profile');
+    catalog[name]=Object.freeze({...p});
+  }
+  trusted.add(catalog);
+  return Object.freeze(catalog);
+}
 const id = x => typeof x === 'string' && x.length <= 256 && x.trim() === x && x.length > 0;
 
 // Parse only after transport integrity is proved. JSON.parse itself accepts duplicate keys;
@@ -30,9 +46,9 @@ function parse(s) {
   }
   return value;
 }
-async function decode(response, name, {limit = 512000} = {}) {
-  if (!Object.hasOwn(profiles, name)) fail('unsupported_profile');
-  const profile = profiles[name];
+async function decode(response, name, {limit=512000,profiles:catalog=profiles}={}) {
+  if (!trusted.has(catalog)||!Object.hasOwn(catalog,name)) fail('unsupported_profile');
+  const profile=catalog[name];
   if (!response.ok) {
     await response.body?.cancel().catch(()=>{});
     fail(({429:'rate_limit',408:'timeout',401:'auth',403:'auth'})[response.status] ||
@@ -116,6 +132,7 @@ async function decode(response, name, {limit = 512000} = {}) {
     if (!done && profile.requireDone) fail('missing_done');
   } else packet(parse(buffer));
   if (finish!==(calls.size?'tool_calls':'stop') || (!calls.size && !text.trim())) fail('finish');
+  if (!profile.tools&&calls.size) fail('tools_unavailable');
   const ids=new Set(), ordered=[];
   for (let i=0;i<calls.size;i++) {
     const c=calls.get(i);
@@ -143,19 +160,25 @@ function pair(message,results) {
 
 // The host supplies the trusted, fixed transport. One exchange == one physical attempt.
 // Use a new instance for any change in provider/account/model/URL. Never share frames.
-function adapter({provider,model,route,send,limit=100000}) {
-  if (!Object.hasOwn(profiles,provider) || !id(model) || !id(route) || typeof send!=='function') fail('profile');
-  const profile=profiles[provider];
-  const key=JSON.stringify([provider,model,route]);
+function adapter({provider,model,route,send,limit=100000,profiles:catalog=profiles}) {
+  if (!trusted.has(catalog)||!id(provider)||!Object.hasOwn(catalog,provider)||
+      !id(model)||!id(route)||typeof send!=='function'||!Number.isSafeInteger(limit)||limit<1) fail('profile');
+  const profile=catalog[provider];
+  // Keep original route keys for V0.2; custom profile changes require a new task.
+  const identity=[provider,model,route];
+  if (!Object.hasOwn(profiles,provider)) identity.push(profile.stream,profile.requireDone,
+    profile.echo,profile.tools,profile.thinking??null);
+  const key=JSON.stringify(identity);
   async function exchange({messages,tools,signal,charge}) {
     const request={model,messages,stream:profile.stream,max_tokens:2048};
+    if (tools.length&&!profile.tools) fail('tools_unavailable');
     if (tools.length)Object.assign(request,{tools,tool_choice:'auto'});
-    if (provider==='deepseek') request.thinking={type:'disabled'};
+    if (profile.thinking==='disabled') request.thinking={type:'disabled'};
     const size=new TextEncoder().encode(JSON.stringify(request)).length;
     if (size>limit) fail('request_size');
     signal?.throwIfAborted();
     charge?.(size);
-    const result=await decode(await send(request,{signal}),provider);
+    const result=await decode(await send(request,{signal}),provider,{profiles:catalog});
     signal?.throwIfAborted();
     return result;
   }
@@ -178,4 +201,4 @@ async function probe(model,{signal=AbortSignal.timeout(30000)}={}) {
   return {key:model.key,verified:'roundtrip_only',requests:2,
     tokens:first.tokens==null||last.tokens==null?null:first.tokens+last.tokens};
 }
-module.exports={adapter,decode,pair,probe,profiles,parse};
+module.exports={adapter,decode,pair,probe,profiles,createProfiles,parse};

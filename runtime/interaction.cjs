@@ -34,7 +34,7 @@ function answer(p,event,now=Date.now()) {
 }
 function project(s,history=false,now=Date.now()) {
   const card=s.panel?present(s.panel,now,history):null;
-  const verified=s.done.filter(e=>!e.undone && !e.invalid).map(x=>x.effect);
+  const verified=s.done.filter(e=>!e.undone && !e.invalid && !(s.inflight?.undo&&s.inflight.effect===e.effect)).map(x=>x.effect);
   return {task:s.id,revision:s.revision,style:s.effects.some(e=>e.after.length)?'plan':'trace',
     status:s.status,goalState:s.goalState,verified,missing:s.effects.filter(e=>!verified.includes(e.id)).map(e=>e.id),
     unknown:s.inflight?.effect??null,card,events:structuredClone(s.events),cost:structuredClone(s.cost)};

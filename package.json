@@ -1,0 +1,22 @@
+{
+  "name": "@c666249/personal-agent-harness",
+  "version": "0.3.0",
+  "description": "Evidence-driven personal Agent reference runtime for Node 24",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "commonjs",
+  "main": "./index.cjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": { "types": "./index.d.ts", "default": "./index.cjs" }
+  },
+  "files": ["index.cjs", "index.d.ts", "adapters/*.cjs", "runtime/*.cjs"],
+  "engines": { "node": ">=24" },
+  "repository": { "type": "git", "url": "git+https://github.com/C666249/Personal-Agent-Harness.git" },
+  "scripts": {
+    "test": "node --test test/*.test.cjs",
+    "demo": "node examples/demo.cjs",
+    "test:package": "node scripts/package-smoke.cjs",
+    "test:local-model": "node examples/live-model-probe.cjs"
+  }
+}

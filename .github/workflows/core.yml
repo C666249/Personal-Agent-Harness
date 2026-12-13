@@ -19,3 +19,7 @@ jobs:
         run: node --test test/*.test.cjs
       - name: Four synthetic apps, real local storage, no API key
         run: node examples/demo.cjs
+      - name: Type-check and run an isolated consumer of the packed tarball
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pah-types" --ignore-scripts --no-save --no-audit --no-fund --no-package-lock typescript@5.9.3
+          PAH_TSC="$RUNNER_TEMP/pah-types/node_modules/.bin/tsc" node scripts/package-smoke.cjs

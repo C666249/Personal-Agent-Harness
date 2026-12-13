@@ -70,7 +70,10 @@ const model=chat.adapter({provider:'agnes',model:'scripted-offline',route:'fixtu
       role:'assistant',content:null,tool_calls:[tool]}}]}),{headers:{'content-type':'application/json'}});
   }});
 const engine=new Engine({store,scope,actor,registry,model,panelTtlMs:300000,
-  authorize:()=>true,assess:()=>rows.get('gain').value?.value===0.25&&rows.get('pan').value?.value===0.75});
+  authorize:()=>true,assess:rows.exactGoal([
+    {effect:'gain',entity:'gain',tool:'set_fader',expected:{value:0.25}},
+    {effect:'pan',entity:'pan',tool:'set_fader',expected:{value:0.75}}
+  ])});
 async function exercise(){
   const tasks=engine.listTasks().items;
   if(stage==='choose'){
